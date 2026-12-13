@@ -1,0 +1,68 @@
+name: CI — Lint, Typecheck & EU CRA Security Gateway Suite
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: cra_user
+          POSTGRES_PASSWORD: cra_secret
+          POSTGRES_DB: cra_gateway
+        ports:
+          - 5435:5432
+        options: >-
+          --health-cmd="pg_isready -U cra_user -d cra_gateway"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6380:6379
+        options: >-
+          --health-cmd="redis-cli ping"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+
+      - name: Initialize PostgreSQL schema
+        env:
+          PGPASSWORD: cra_secret
+        run: |
+          sudo apt-get update && sudo apt-get install -y postgresql-client
+          psql -h localhost -p 5435 -U cra_user -d cra_gateway -f docker/init.sql
+
+      - name: Run Ruff linter
+        run: ruff check src tests
+
+      - name: Run Mypy strict type-checker
+        run: mypy src tests
+
+      - name: Run Pytest security & live Postgres/Redis suite
+        env:
+          DATABASE_URL: postgresql://cra_user:cra_secret@localhost:5435/cra_gateway
+          REDIS_URL: redis://localhost:6380/0
+        run: pytest -v

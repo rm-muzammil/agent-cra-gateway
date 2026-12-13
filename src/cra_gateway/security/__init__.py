@@ -1,0 +1,1 @@
+"""Security enforcement primitives for Agent Permission Gateway."""
